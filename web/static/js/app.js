@@ -23,11 +23,6 @@ async function c2fetch(url, opts) {
 }
 window.fetch = c2fetch;
 
-
-let ws = null;
-let bots = {};
-let commands = {};
-
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {
     loadStats();
@@ -103,6 +98,7 @@ function handleWSMessage(data) {
     switch(data.t) {
         case 'bot_register':
             addActivity('bot', `New bot: ${data.hostname} (${data.bid.slice(0,8)})`);
+            notify('New bot', `${data.hostname} (${data.bid.slice(0,8)})`);
             loadStats(); loadBots();
             break;
         case 'bot_result':
@@ -129,6 +125,20 @@ function addActivity(type, message) {
 function escapeHTML(str) {
     return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
+
+// Browser notification when tab is not focused
+function notify(title, body) {
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+        new Notification(title, { body });
+    }
+}
+
+// Request notification permission on first interaction
+document.addEventListener('click', () => {
+    if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission();
+    }
+}, { once: true });
 
 // Stats
 async function loadStats() {

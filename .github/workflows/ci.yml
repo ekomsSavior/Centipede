@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+      - run: go vet ./...
+      - run: go test ./...
+      - name: build (linux/amd64)
+        run: CGO_ENABLED=0 go build -trimpath -o /dev/null .
+      - name: build worm (linux/amd64)
+        run: CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/centipede
+      - name: build (linux/arm64)
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null .
+      - name: build worm (linux/arm64)
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/centipede

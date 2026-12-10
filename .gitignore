@@ -1,0 +1,5 @@
+bin/
+*.exe
+internal/exploiter/companion/
+*.test
+*.out
