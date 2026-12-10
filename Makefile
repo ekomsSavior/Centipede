@@ -1,4 +1,4 @@
-.PHONY: all build build-c2d build-worm build-arm64 payload-fragnesia test vet fmt clean deps run-c2d run-worm
+.PHONY: all build build-c2d build-worm build-arm64 build-release build-windows build-pie payload-fragnesia test vet fmt clean deps run-c2d run-worm
 
 BIN_DIR = bin
 GO = go
@@ -28,6 +28,24 @@ payload-fragnesia:
 	@mkdir -p internal/exploiter/companion
 	@gcc -O2 -Wall -static -o internal/exploiter/companion/fragnesia_exploit.amd64 internal/exploiter/native/fragnesia_exploit.c \
 		|| gcc -O2 -Wall -o internal/exploiter/companion/fragnesia_exploit.amd64 internal/exploiter/native/fragnesia_exploit.c
+
+build-release:
+	@echo "building release (garble + PIE + UPX)..."
+	@command -v garble >/dev/null 2>&1 || { echo "install garble: go install mvdan.cc/garble@latest"; exit 1; }
+	CGO_ENABLED=0 garble -literals -tiny build -trimpath -buildmode=pie -ldflags="-s -w" -o $(BIN_DIR)/c2d .
+	CGO_ENABLED=0 garble -literals -tiny build -trimpath -buildmode=pie -ldflags="-s -w" -o $(BIN_DIR)/centipede ./cmd/centipede
+	@command -v upx >/dev/null 2>&1 && upx -9 $(BIN_DIR)/c2d $(BIN_DIR)/centipede || true
+	@echo "done. strings count:" && strings $(BIN_DIR)/centipede | wc -l
+
+build-windows:
+	@echo "building windows/amd64..."
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -trimpath -ldflags="-s -w" -o $(BIN_DIR)/c2d.exe .
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -trimpath -ldflags="-s -w" -o $(BIN_DIR)/centipede.exe ./cmd/centipede
+
+build-pie:
+	@echo "building with PIE (ASLR)..."
+	CGO_ENABLED=0 $(GO) build -trimpath -buildmode=pie -ldflags="-s -w" -o $(BIN_DIR)/c2d .
+	CGO_ENABLED=0 $(GO) build -trimpath -buildmode=pie -ldflags="-s -w" -o $(BIN_DIR)/centipede ./cmd/centipede
 
 test:
 	$(GO) test ./...

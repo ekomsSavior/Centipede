@@ -23,6 +23,7 @@ type EnvInfo struct {
 	HasWiFi   bool
 	HasSSH    bool
 	HasDocker bool
+	Debugger  bool
 }
 
 func Gather() *EnvInfo {
@@ -40,6 +41,7 @@ func Gather() *EnvInfo {
 		HasWiFi:   detectWiFi(),
 		HasSSH:    detectSSH(),
 		HasDocker: detectDocker(),
+		Debugger:  detectDebugger(),
 	}
 	info.Processes = countProcesses()
 	return info
@@ -174,6 +176,23 @@ func detectSSH() bool {
 
 func detectDocker() bool {
 	return isFile("/var/run/docker.sock") || isFile("/usr/bin/docker")
+}
+
+// detectDebugger checks for active ptrace/strace/debugger attachment by
+// reading TracerPid from /proc/self/status.
+func detectDebugger() bool {
+	data, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "TracerPid:") {
+			var pid int
+			fmt.Sscanf(line, "TracerPid:\t%d", &pid)
+			return pid != 0
+		}
+	}
+	return false
 }
 
 func isFile(path string) bool {

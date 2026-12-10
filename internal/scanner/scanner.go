@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"fmt"
+	"math/rand"
 	"net"
 	"strings"
 	"sync"
@@ -71,7 +72,11 @@ func (s *Scanner) scanLoop() {
 		}
 		s.sweepSubnets()
 		s.scanWiFi()
-		time.Sleep(5 * time.Minute)
+		// Jitter: sleep 2.5 to 7.5 minutes to avoid NTA detection
+		base := 5 * time.Minute
+		half := base / 2
+		jitter := time.Duration(rand.Int63n(int64(base)))
+		time.Sleep(half + jitter)
 	}
 }
 
@@ -141,7 +146,36 @@ func getLocalIPs() []string {
 	return ips
 }
 
+// cidrFromIP returns the CIDR for the interface owning ip, using the
+// real mask. Falls back to /24. Caps at /20 (4094 hosts max).
 func cidrFromIP(ip string) string {
+	target := net.ParseIP(ip)
+	if target == nil {
+		return ""
+	}
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return fallbackCIDR(ip)
+	}
+	for _, ifi := range ifaces {
+		addrs, err := ifi.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			if ipnet, ok := a.(*net.IPNet); ok && ipnet.IP.Equal(target) {
+				ones, _ := ipnet.Mask.Size()
+				if ones < 20 {
+					ones = 20
+				}
+				return fmt.Sprintf("%s/%d", ipnet.IP.Mask(ipnet.Mask).String(), ones)
+			}
+		}
+	}
+	return fallbackCIDR(ip)
+}
+
+func fallbackCIDR(ip string) string {
 	parts := strings.Split(ip, ".")
 	if len(parts) != 4 {
 		return ""

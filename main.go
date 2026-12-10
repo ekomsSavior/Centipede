@@ -120,7 +120,12 @@ func NewC2Server(token string) *C2Server {
 		opConns:  make(map[*websocket.Conn]bool),
 		connSec:  make(map[*websocket.Conn]*common.ChannelCrypto),
 		upgrader: websocket.Upgrader{
-			CheckOrigin: func(r *http.Request) bool { return true },
+			CheckOrigin: func(r *http.Request) bool {
+				// Reject cross-origin WebSocket requests (CSWSH protection).
+				// Non-browser clients (no Origin header) are allowed.
+				origin := r.Header.Get("Origin")
+				return origin == "" || origin == "http://"+r.Host || origin == "https://"+r.Host
+			},
 		},
 		token:   token,
 		started: time.Now(),
@@ -143,8 +148,8 @@ func (s *C2Server) newRouter(tplFS, staticFS fs.FS) http.Handler {
 	r.HandleFunc("/login", s.handleLogin).Methods("GET")
 	r.Handle("/ws", s.authMiddleware(http.HandlerFunc(s.handleOperatorWS)))
 	r.HandleFunc("/ws/bot", s.handleBotWS)
-	r.PathPrefix("/static/").Handler(http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
-	r.PathPrefix("/").Handler(http.FileServer(http.FS(tplFS)))
+	r.PathPrefix("/static/").Handler(s.authMiddleware(http.StripPrefix("/static/", http.FileServer(http.FS(staticFS)))))
+	r.PathPrefix("/").Handler(s.authMiddleware(http.FileServer(http.FS(tplFS))))
 	return r
 }
 
@@ -207,6 +212,9 @@ func main() {
 		Handler:           srv.newRouter(tplFS, staticFS),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+
+	// Reap dead bots every 5 minutes
+	go srv.reapDeadBots()
 
 	var tunnelCmd *exec.Cmd
 	go func() {
@@ -575,6 +583,28 @@ func (s *C2Server) pendingFor(botID string) int {
 		}
 	}
 	return n
+}
+
+// reapDeadBots marks bots as disconnected if they haven't pinged in 10
+// minutes and archives them from memory after 24 hours.
+func (s *C2Server) reapDeadBots() {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for range ticker.C {
+		s.mu.Lock()
+		now := time.Now()
+		for id, bot := range s.bots {
+			if bot.Connected && now.Sub(bot.LastSeen) > 10*time.Minute {
+				bot.Connected = false
+				delete(s.botConns, id)
+				go s.broadcast(map[string]interface{}{"t": "bot_gone", "bid": id})
+			}
+			if !bot.Connected && now.Sub(bot.LastSeen) > 24*time.Hour {
+				delete(s.bots, id)
+			}
+		}
+		s.mu.Unlock()
+	}
 }
 
 // wj writes one JSON frame to a websocket connection. Gorilla allows a

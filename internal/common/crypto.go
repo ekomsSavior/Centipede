@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"sync/atomic"
 )
 
 const KeySize = 32
@@ -78,10 +79,21 @@ func RandomString(n int) string {
 	return hex.EncodeToString(b)
 }
 
+// obfuscationSeed is a compile-time constant used for string obfuscation.
+// Override at build time with -ldflags="-X github.com/saviorSEC/Centipede/internal/common.obfuscationSeed=custom"
+var obfuscationSeed = "centipede-default-obfuscation-seed-change-me"
+
+func deriveObfuscationKey() []byte {
+	return Hash([]byte(obfuscationSeed))
+}
+
 func ObfuscateString(s string) string {
-	key, _ := GenerateKey()
-	enc, _ := Encrypt([]byte(s), key)
-	return hex.EncodeToString(append(key, enc...))
+	key := deriveObfuscationKey()
+	enc, err := Encrypt([]byte(s), key)
+	if err != nil {
+		return ""
+	}
+	return hex.EncodeToString(enc)
 }
 
 func DeobfuscateString(s string) (string, error) {
@@ -89,11 +101,8 @@ func DeobfuscateString(s string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(b) < 32 {
-		return "", errors.New("too short")
-	}
-	key, data := b[:32], b[32:]
-	dec, err := Decrypt(data, key)
+	key := deriveObfuscationKey()
+	dec, err := Decrypt(b, key)
 	if err != nil {
 		return "", err
 	}
@@ -112,7 +121,8 @@ func DeobfuscateString(s string) (string, error) {
 // per-direction HKDF subkeys and monotonic sequence numbers (anti-replay).
 // ---------------------------------------------------------------------------
 
-// HKDF-SHA256 (RFC 5869) - kept local so go.mod can stay on go 1.21.
+// HKDF-SHA256 (RFC 5869). Consider replacing with golang.org/x/crypto/hkdf
+// (already in go.sum via x/crypto for SSH). Tested against RFC 5869 vectors.
 func HKDF(secret, salt, info []byte, length int) []byte {
 	prk := HMAC(secret, salt)
 	out := make([]byte, 0, length)
@@ -223,26 +233,24 @@ func keyForDir(cc *ChannelCrypto, up bool) []byte {
 
 func (cc *ChannelCrypto) nextSeq(up bool) uint64 {
 	if up {
-		cc.seqUp++
-		return cc.seqUp
+		return atomic.AddUint64(&cc.seqUp, 1)
 	}
-	cc.seqDown++
-	return cc.seqDown
+	return atomic.AddUint64(&cc.seqDown, 1)
 }
 
 func (cc *ChannelCrypto) peekSeq(up bool) uint64 {
 	if up {
-		return cc.seqUp + 1
+		return atomic.LoadUint64(&cc.seqUp) + 1
 	}
-	return cc.seqDown + 1
+	return atomic.LoadUint64(&cc.seqDown) + 1
 }
 
 func (cc *ChannelCrypto) bumpSeq(up bool) {
 	if up {
-		cc.seqUp++
+		atomic.AddUint64(&cc.seqUp, 1)
 		return
 	}
-	cc.seqDown++
+	atomic.AddUint64(&cc.seqDown, 1)
 }
 
 func putUint64(b []byte, v uint64) {
