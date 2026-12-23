@@ -352,6 +352,46 @@ target binary untouched. A live root shell has not been demonstrated here:
 the sandbox kernel is past the 2026-05-13 patch, so the full write-and-elevate
 path still needs validation on a vulnerable pre-patch kernel in the lab.
 
+## Trigger probes (`--probe`)
+
+Seven of the 2026 kernel entries have **no public exploit** — the MITRE records
+carry only the fix patches. For those the framework does not fake one. Instead
+each has a **trigger probe**: a small C program that exercises the code path the
+advisory describes and reports whether the kernel behaves like the vulnerable
+version or the fixed one. A probe never escalates privileges and never writes to
+a privileged file, so it is safe to run and reproducible on stage.
+
+```bash
+./centipede --detect                    # what this kernel matches
+./centipede --probe dirtywrap           # run one trigger probe
+./centipede --detect --exploit          # also run harnesses (off by default)
+```
+
+| Probe | CVE | What it does | Verdict on a fixed kernel |
+|-------|-----|--------------|---------------------------|
+| `dirtywrap` | CVE-2026-145930 | kTLS TX socket, `sendfile()` splice then `send()`; compares the spliced page | `fixed - spliced page unchanged` |
+| `afunix-gc` | CVE-2026-80521 | builds the two-SCC graph, races `send()` against `close()`, 2000 rounds | `exercised 2000 rounds … no anomaly` |
+| `skb-zerocopy` | CVE-2026-52943 | `MSG_ZEROCOPY` with small MSS to force `pskb_carve`, drains err-queue | `no anomaly observed` |
+| `virtwifi-uaf` | CVE-2026-31695 | checks `virt_wifi` presence; teardown needs CAP_NET_ADMIN | `unreachable - virt_wifi module not present` |
+| `inet-opt-rcu` | CVE-2026-98432 | sets `IP_OPTIONS`, drives SYN-recv → accept, reads options back | `no anomaly observed` |
+| `dirtyclone` | CVE-2026-43503 | splices a page from a file, shifts a second frag, re-reads the page | `fixed - file page unchanged` |
+| `netdev-shaper` | CVE-2026-23437 | checks `shaper` presence; trigger needs CAP_NET_ADMIN | `unreachable - shaper module not loaded` |
+
+What the three-way split means, in code:
+
+- **detection** (`vulnerable=true`) — kernel version inside the advisory range
+  and the vulnerable path reachable. Testable, no side effects.
+- **probe** — the above, plus we actually exercised the path and captured the
+  verdict. Still no privilege change.
+- **exploit** (`attempted=true`) — a harness exists and ran. `root` is only
+  reported when the implant binary is actually setuid-root after the run.
+
+Exploits with real code today: Dirty Frag (CVE-2026-43284/CVE-2026-43500),
+Fragnesia (CVE-2026-46300), Copy-Fail (CVE-2026-31431), Dirty Pipe
+(CVE-2022-0847), PwnKit (CVE-2021-4034), GameOverlay (CVE-2023-3269),
+OverlayFS (CVE-2023-2640) — plus the two bundled UAR PoCs, CVE-2026-143204 and
+CVE-2026-143466.
+
 ## Security notes
 
 - `-token` protects the operator surfaces. The bot channel is end-to-end

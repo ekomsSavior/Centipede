@@ -62,7 +62,38 @@ func main() {
 	noSpread := flag.Bool("no-spread", false, "Disable self-replication")
 	debug := flag.Bool("debug", false, "Enable debug output")
 	version := flag.Bool("version", false, "Show version")
+	probeName := flag.String("probe", "", "Run the trigger probe for a catalogue entry (by name) and print the verdict")
+	detectOnly := flag.Bool("detect", false, "Print the kernel LPE assessment (detection only) and exit")
 	flag.Parse()
+
+	if *detectOnly {
+		exp := exploiter.New()
+		k := exploiter.InspectKernel()
+		fmt.Printf("kernel %s (%s) branch %s\n", k.Version.Release(), k.Arch, k.Version.Branch())
+		res := exp.Assess(k, exploiter.Options{})
+		if len(res) == 0 {
+			fmt.Println("no catalogued LPE matches this kernel")
+			return
+		}
+		for _, r := range res {
+			fmt.Printf("  %-18s %-24s vulnerable=%v attempted=%v root=%v\n",
+				r.Name, r.CVE, r.Vulnerable, r.Attempted, r.Root)
+		}
+		return
+	}
+
+	if *probeName != "" {
+		exp := exploiter.New()
+		pr := exp.Probe(*probeName)
+		fmt.Printf("probe %s (%s): probed=%v verdict=%q\n", pr.Name, pr.CVE, pr.Probed, pr.Verdict)
+		if pr.Output != "" {
+			fmt.Println(pr.Output)
+		}
+		if pr.Error != "" {
+			fmt.Printf("error: %s\n", pr.Error)
+		}
+		return
+	}
 
 	if *version {
 		fmt.Printf("centipede v0.1.0\n")
