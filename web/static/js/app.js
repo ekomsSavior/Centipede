@@ -24,10 +24,6 @@ async function c2fetch(url, opts) {
 window.fetch = c2fetch;
 
 
-let ws = null;
-let bots = {};
-let commands = {};
-
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {
     loadStats();
@@ -313,48 +309,34 @@ function loadPayloads() {
     });
 }
 
-// Exploits
-function loadExploits() {
-    const exploits = [
-        {
-            name: 'dirtyfrag',
-            cve: 'CVE-2026-43284 + CVE-2026-43500',
-            desc: 'xfrm-ESP + RxRPC page-cache write chain. Linux 4.x through 6.x. Required kernel modules: esp4, rxrpc.',
-            status: 'ready',
-            range: '2017 - Present'
-        },
-        {
-            name: 'Dirty Pipe',
-            cve: 'CVE-2022-0847',
-            desc: 'Direct pipe write to overwrite read-only files. Linux 5.8 - 5.16.',
-            status: 'ready',
-            range: '5.8 - 5.16'
-        },
-        {
-            name: 'PwnKit',
-            cve: 'CVE-2021-4034',
-            desc: 'pkexec argument parsing vulnerability. All distributions with pkexec installed.',
-            status: 'ready',
-            range: '2009 - 2022'
-        },
-        {
-            name: 'GameOverlay',
-            cve: 'CVE-2023-3269',
-            desc: 'Ubuntu overlayfs LPE. Ubuntu kernels with overlayfs support.',
-            status: 'ready',
-            range: '5.x - 6.x (Ubuntu)'
-        },
-    ];
-
+// Exploits - fed by the server catalogue (/api/exploits) so the dashboard can
+// never show an entry the framework does not actually carry.
+async function loadExploits() {
     const list = document.getElementById('exploit-list');
+    if (!list) return;
+
+    let exploits = [];
+    try {
+        const res = await fetch('/api/exploits');
+        exploits = await res.json();
+    } catch (e) {
+        list.innerHTML = '<p class="muted">could not load the exploit catalogue</p>';
+        return;
+    }
+
+    list.innerHTML = '';
     exploits.forEach(e => {
+        const status = e.harness ? 'exploit-ready' : 'detect-only';
+        const fixes = (e.fixes && e.fixes.length) ? e.fixes.join(', ') : 'not recorded';
         const item = document.createElement('div');
         item.className = 'exploit-item';
         item.innerHTML = `
-            <h4>${e.name} <span class="status ${e.status}">${e.status}</span></h4>
+            <h4>${e.name} <span class="status ${status}">${status}</span></h4>
             <p><strong>CVE:</strong> ${e.cve}</p>
             <p>${e.desc}</p>
-            <p><strong>Kernel Range:</strong> ${e.range}</p>
+            <p><strong>Source:</strong> ${e.file || '-'}</p>
+            <p><strong>Affected:</strong> since ${e.since} · <strong>Fixed in:</strong> ${fixes}</p>
+            <p><strong>Requires:</strong> ${e.requires}</p>
         `;
         list.appendChild(item);
     });

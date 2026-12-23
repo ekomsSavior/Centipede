@@ -197,12 +197,9 @@ func main() {
 
 func doExploit(env *sensor.EnvInfo) {
 	exp := exploiter.New()
-	ki := exp.DetectKernel()
-	if ki == nil {
-		return
-	}
-	log.Printf("[centipede] attempting LPE (kernel %s)", ki.Release)
-	results := exp.Find(ki)
+	k := exploiter.InspectKernel()
+	log.Printf("[centipede] attempting LPE (kernel %s)", k.Version.Raw)
+	results := exp.Assess(k, exploiter.Options{RunHarnesses: true})
 	for _, r := range results {
 		if r.Success && r.Root {
 			log.Printf("[centipede] root via %s", r.Name)

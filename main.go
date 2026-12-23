@@ -139,6 +139,7 @@ func (s *C2Server) newRouter(tplFS, staticFS fs.FS) http.Handler {
 	api.HandleFunc("/command", s.handleSendCommand).Methods("POST")
 	api.HandleFunc("/commands", s.handleCommands).Methods("GET")
 	api.HandleFunc("/stats", s.handleStats).Methods("GET")
+	api.HandleFunc("/exploits", s.handleExploits).Methods("GET")
 
 	r.HandleFunc("/login", s.handleLogin).Methods("GET")
 	r.Handle("/ws", s.authMiddleware(http.HandlerFunc(s.handleOperatorWS)))
